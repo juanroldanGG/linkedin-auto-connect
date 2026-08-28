@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "LinkedIn Auto Connect",
+  "version": "1.0.0",
+  "description": "Sends LinkedIn connection invites at a safe, human-like pace.",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/mynetwork/*",
+        "https://www.linkedin.com/search/*"
+      ],
+      "js": [
+        "limits.js",
+        "content.js"
+      ]
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuUBG+9YRYujR8VV+9Hctglvhu4kp057nBze4hN+P4gaW2EuxnFI3hpLevb7r7IPe7XJjtb9MnZc08PY69Zci6Jl0pWl3QkKu9D/FXadpyxWxmZziLzOpnwT//GVQWYc0j8wL/dMNtiCzDOLqrvhxcVwYy/Eca6goIdXeTM0cKmEuL5PHW8BfQlinzoQBba0mLarkk4nrpbhKxOMn4Gyxf96q7wVUlVyYjBL794A8Lk6dkAXMfXaw4Vhp38gsOWbepIUvmsLi9bQGEbOiEg8nlAfD7HIXsADcov2RG3Ct6w6jtmlaGZf09ctM1L8XCR+FCuT2jgsLJJbkz9LC1vgNbQIDAQAB",
+  "update_url": "https://juanroldangg.github.io/linkedin-auto-connect/updates.xml"
+}

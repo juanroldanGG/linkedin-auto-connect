@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { width: 260px; font: 14px system-ui; padding: 12px; margin: 0; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  p.hint { font-size: 11px; color: #666; margin: 0 0 10px; }
+  label { display: block; margin: 8px 0 4px; font-size: 12px; color: #555; }
+  input { width: 60px; padding: 4px; }
+  button { width: 100%; padding: 10px; margin-top: 12px; font-size: 14px; cursor: pointer; }
+  #status { margin-top: 10px; font-size: 12px; color: #222; min-height: 34px; white-space: pre-line; }
+</style>
+<h1>LinkedIn Auto Connect</h1>
+<p class="hint">Run it whenever. It tops you up to the weekly limit and refuses to go over.</p>
+<label>Who to add (job title, industry, city)</label>
+<input id="keywords" type="text" placeholder="logistics Medellin" style="width: 100%; box-sizing: border-box;">
+<label>Max per day</label>
+<input id="dayMax" type="number" min="1" max="60" value="50">
+<label>Max per week</label>
+<input id="weekMax" type="number" min="1" max="150" value="100">
+<button id="go">Start</button>
+<div id="status"></div>
+<script src="limits.js"></script>
+<script src="popup.js"></script>
