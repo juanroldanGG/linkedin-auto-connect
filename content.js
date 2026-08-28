@@ -28,27 +28,39 @@ const hitLinkedInWall = () =>
   /weekly invitation limit|No free personalized invitations|reached the weekly limit/i.test(document.body.innerText);
 
 // Some Connect clicks open an "Add a note?" dialog that must be confirmed.
-// Don't trust any one wrapper tag -- LinkedIn uses role="dialog" in some places and
-// role="alertdialog" or a bare .artdeco-modal in others. Look in all of them, and if
-// that finds nothing, fall back to the exact phrase anywhere on the page. "Send
-// without a note" is unambiguous, so it can't collide with the messaging box's Send.
-const SEND_TEXT = /^(Send without a note|Send now|Send invitation|Send)$/i;
+// Two things bit us before: the wrapper isn't always role="dialog", and the control
+// isn't always a <button> -- LinkedIn ships <a> and role="button" variants too.
+// So: cast a wide net on both, and if we still can't find it, save what we DID see
+// (see stuckHtml in chrome.storage) instead of silently spinning.
+const SEND_TEXT = /^(Send without a note|Send without note|Send now|Send invitation|Send)$/i;
+const CLICKABLE = 'button, a, [role="button"], input[type="button"], input[type="submit"]';
+const BOXES = '[role="dialog"], [role="alertdialog"], .artdeco-modal, .send-invite';
+
+const visible = (el) => el.offsetParent !== null || el.getClientRects().length > 0;
+const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
 
 function sendButton() {
-  const boxes = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], .artdeco-modal')];
+  const boxes = [...document.querySelectorAll(BOXES)].filter(visible);
   for (const box of boxes) {
-    const b = [...box.querySelectorAll('button')].find(
-      (x) => SEND_TEXT.test(x.innerText.trim()) && x.offsetParent !== null
-    );
-    if (b) return b;
+    const hit = [...box.querySelectorAll(CLICKABLE)].find((x) => SEND_TEXT.test(label(x)) && visible(x));
+    if (hit) return hit;
   }
-  return [...document.querySelectorAll('button')].find(
-    (x) => /^Send without a note$/i.test(x.innerText.trim()) && x.offsetParent !== null
+  // Nothing matched inside a recognised box. "Send without a note" is unique enough
+  // to search for page-wide without colliding with the messaging box's Send.
+  return [...document.querySelectorAll(CLICKABLE)].find(
+    (x) => /^Send without a note$/i.test(label(x)) && visible(x)
   );
 }
 
 // True while an invite dialog is sitting open and blocking every other click.
-const dialogOpen = () => /Add a note to your invitation\?/i.test(document.body.innerText);
+const dialogOpen = () => /Add a note to your invitation/i.test(document.body.innerText);
+
+// Record the dialog's markup so a human can see why we couldn't find the button.
+async function saveStuckHtml() {
+  const box = [...document.querySelectorAll(BOXES)].filter(visible).pop();
+  const html = (box || document.body).innerHTML.slice(0, 4000);
+  await chrome.storage.local.set({ stuckHtml: html });
+}
 
 // Returns false if a dialog is still stuck open after we tried to clear it.
 async function confirmDialog() {
@@ -58,12 +70,14 @@ async function confirmDialog() {
       await sleep(rand(600, 1400));
       send.click();
       await sleep(rand(1200, 2000));
-      return !dialogOpen();
+      if (!dialogOpen()) return true;
+      continue; // click didn't take -- go round again
     }
-    if (!dialogOpen()) return true; // nothing to confirm -- normal, most invites are one click
+    if (!dialogOpen()) return true; // nothing to confirm; most invites are one click
     await sleep(500);
   }
-  return !dialogOpen();
+  await saveStuckHtml();
+  return false;
 }
 
 let looping = false;

@@ -15,9 +15,18 @@ async function refresh() {
   $('dayMax').value = dayMax;
   $('weekMax').value = weekMax;
   $('go').textContent = s.running ? 'Stop' : 'Start';
+  // Only offered after the invite dialog defeats us, so the markup can be pasted to a human.
+  $('diag').hidden = !s.stuckHtml;
+
   $('status').textContent =
     (s.status || 'Ready.') + '\n' + u.day + ' of ' + dayMax + ' today, ' + u.week + ' of ' + weekMax + ' this week.';
 }
+
+$('diag').onclick = async () => {
+  const { stuckHtml } = await chrome.storage.local.get('stuckHtml');
+  await navigator.clipboard.writeText(stuckHtml || '');
+  $('diag').textContent = 'Copied - paste it to Claude';
+};
 
 $('go').onclick = async () => {
   const s = await chrome.storage.local.get(['running', 'sent']);
