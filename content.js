@@ -63,8 +63,12 @@ async function saveStuckHtml() {
 }
 
 // Returns false if a dialog is still stuck open after we tried to clear it.
+// The dialog can take a few seconds to draw, so never conclude "there is no dialog"
+// on the first look -- that was the bug that let invites count without being sent.
+const GRACE = 6; // 6 x 500ms = 3s of waiting before we believe there's no dialog
+
 async function confirmDialog() {
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 14; i++) {
     const send = sendButton();
     if (send) {
       await sleep(rand(600, 1400));
@@ -73,7 +77,7 @@ async function confirmDialog() {
       if (!dialogOpen()) return true;
       continue; // click didn't take -- go round again
     }
-    if (!dialogOpen()) return true; // nothing to confirm; most invites are one click
+    if (i >= GRACE && !dialogOpen()) return true;
     await sleep(500);
   }
   await saveStuckHtml();
