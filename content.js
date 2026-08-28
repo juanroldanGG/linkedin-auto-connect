@@ -28,16 +28,23 @@ const hitLinkedInWall = () =>
   /weekly invitation limit|No free personalized invitations|reached the weekly limit/i.test(document.body.innerText);
 
 // Some Connect clicks open an "Add a note?" dialog that must be confirmed.
+// Scan every dialog, not just the first -- LinkedIn's messaging bar is a dialog too --
+// and keep looking for a few seconds, because the modal animates in after the click.
 async function confirmDialog() {
-  const dialog = document.querySelector('div[role="dialog"]');
-  if (!dialog) return;
-  const send = [...dialog.querySelectorAll('button')].find((b) =>
-    /^(Send without a note|Send now|Send|Done)$/i.test(b.innerText.trim())
-  );
-  if (!send) return;
-  await sleep(rand(600, 1400));
-  send.click();
-  await sleep(rand(600, 1400));
+  for (let i = 0; i < 8; i++) {
+    const send = [...document.querySelectorAll('div[role="dialog"] button')].find(
+      (b) =>
+        /^(Send without a note|Send now|Send|Done)$/i.test(b.innerText.trim()) &&
+        b.offsetParent !== null
+    );
+    if (send) {
+      await sleep(rand(600, 1400));
+      send.click();
+      await sleep(rand(600, 1400));
+      return;
+    }
+    await sleep(500);
+  }
 }
 
 let looping = false;
@@ -66,6 +73,8 @@ async function run() {
         await sleep(5000);
         continue;
       }
+
+      await confirmDialog();
 
       let buttons = connectButtons();
       if (!buttons.length) {
