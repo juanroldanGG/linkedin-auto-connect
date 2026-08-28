@@ -39,27 +39,58 @@ const BOXES = '[role="dialog"], [role="alertdialog"], .artdeco-modal, .send-invi
 const visible = (el) => el.offsetParent !== null || el.getClientRects().length > 0;
 const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
 
+// LinkedIn ships web components, so a plain querySelectorAll can miss the dialog
+// entirely. Walk any open shadow roots too.
+function deepAll(sel, root = document, out = []) {
+  out.push(...root.querySelectorAll(sel));
+  for (const el of root.querySelectorAll('*')) if (el.shadowRoot) deepAll(sel, el.shadowRoot, out);
+  return out;
+}
+
 function sendButton() {
-  const boxes = [...document.querySelectorAll(BOXES)].filter(visible);
+  const boxes = deepAll(BOXES).filter(visible);
   for (const box of boxes) {
     const hit = [...box.querySelectorAll(CLICKABLE)].find((x) => SEND_TEXT.test(label(x)) && visible(x));
     if (hit) return hit;
   }
   // Nothing matched inside a recognised box. "Send without a note" is unique enough
   // to search for page-wide without colliding with the messaging box's Send.
-  return [...document.querySelectorAll(CLICKABLE)].find(
-    (x) => /^Send without a note$/i.test(label(x)) && visible(x)
-  );
+  return deepAll(CLICKABLE).find((x) => /^Send without a note$/i.test(label(x)) && visible(x));
 }
 
 // True while an invite dialog is sitting open and blocking every other click.
 const dialogOpen = () => /Add a note to your invitation/i.test(document.body.innerText);
 
-// Record the dialog's markup so a human can see why we couldn't find the button.
+// Record what we could see, so a human can work out where the dialog is hiding.
 async function saveStuckHtml() {
-  const box = [...document.querySelectorAll(BOXES)].filter(visible).pop();
-  const html = (box || document.body).innerHTML.slice(0, 4000);
-  await chrome.storage.local.set({ stuckHtml: html });
+  const box = deepAll(BOXES).filter(visible).pop();
+  const shadowHosts = [...document.querySelectorAll('*')].filter((e) => e.shadowRoot).length;
+  const report = [
+    'frames: ' + window.frames.length,
+    'phrase in body text: ' + dialogOpen(),
+    'open shadow roots: ' + shadowHosts,
+    'dialog-ish boxes found: ' + deepAll(BOXES).filter(visible).length,
+    'clickables labelled Send*: ' +
+      JSON.stringify(deepAll(CLICKABLE).map(label).filter((t) => /send/i.test(t)).slice(0, 10)),
+    '--- markup ---',
+    (box || document.body).innerHTML.slice(0, 3500),
+  ].join(String.fromCharCode(10));
+  await chrome.storage.local.set({ stuckHtml: report });
+}
+
+// The only trustworthy sign an invite landed: that person's Connect button is gone
+// or now reads Pending. Don't infer success from the dialog closing -- if the script
+// can't see the dialog at all, "no dialog" and "sent" look identical.
+const invited = (btn) => !document.contains(btn) || !visible(btn) || /pending/i.test(label(btn));
+
+async function waitInvited(btn) {
+  for (let i = 0; i < 12; i++) {
+    if (invited(btn)) return true;
+    await confirmDialog();
+    if (invited(btn)) return true;
+    await sleep(700);
+  }
+  return false;
 }
 
 // Returns false if a dialog is still stuck open after we tried to clear it.
@@ -130,10 +161,12 @@ async function run() {
         continue;
       }
 
-      buttons[0].click();
+      const btn = buttons[0];
+      btn.click();
       await sleep(rand(1200, 2500));
-      if (!(await confirmDialog())) {
-        return stop("Stuck on LinkedIn's \"Add a note?\" box. Close it and start again.");
+      if (!(await waitInvited(btn))) {
+        await saveStuckHtml();
+        return stop('Could not send that invite. Open this popup and press the copy button below.');
       }
 
       sent.push(now);
@@ -152,9 +185,29 @@ async function run() {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg === 'start') run();
-});
+// The invite dialog may live in an iframe, where the main-page copy of this script
+// cannot reach it. This script now runs in every frame; sub-frames do one job only --
+// clear the dialog -- and never click Connect or touch the counters.
+async function helpFromSubframe() {
+  for (;;) {
+    const s = await chrome.storage.local.get('running');
+    if (s.running) {
+      const send = sendButton();
+      if (send) {
+        await sleep(rand(600, 1400));
+        send.click();
+      }
+    }
+    await sleep(1000);
+  }
+}
 
-// Resume automatically after the popup navigates this tab to the right page.
-get().then((s) => s.running && run());
+if (window === window.top) {
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg === 'start') run();
+  });
+  // Resume automatically after the popup navigates this tab to the right page.
+  get().then((s) => s.running && run());
+} else {
+  helpFromSubframe();
+}
