@@ -136,7 +136,7 @@ async function run() {
   try {
     while (true) {
       const s = await get();
-      if (!s.running) return stop('Stopped.');
+      if (!s.running) return; // ended elsewhere (Stop button, window minimized too long), which wrote the status
       if (!(await isRunner(s))) return; // another tab's run
 
       const now = Date.now();
@@ -155,6 +155,10 @@ async function run() {
         await sleep(5000);
         continue;
       }
+
+      // Proof of progress. No check-in for 15 minutes (minimized, frozen, LinkedIn not loading)
+      // and the background closes the run so it can't block later ones.
+      await chrome.storage.local.set({ lastAlive: Date.now() });
 
       if (!(await confirmDialog())) {
         return stop("Stuck on LinkedIn's \"Add a note?\" box. Close it and start again.");

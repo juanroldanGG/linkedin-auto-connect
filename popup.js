@@ -17,7 +17,7 @@ function summary(s) {
       headline: s.runMax ? 'Running: ' + (s.runSent || 0) + ' of ' + s.runMax + ' sent' : 'Running',
       detail: /^Paused/.test(status)
         ? status
-        : 'Keep its LinkedIn window in view until it finishes. It pauses if that window is minimized or fully covered.',
+        : 'You can keep working in other windows. Just don’t minimize its LinkedIn window: it can’t work minimized, and stops after 15 minutes.',
     };
   }
   if (needsLook(status)) return { state: 'attention', headline: 'Needs a look', detail: status };
@@ -27,11 +27,16 @@ function summary(s) {
   if (s.emptyKeywords && s.emptyKeywords === s.keywords) {
     return { state: 'attention', headline: 'Nobody left to invite for this search', detail: 'Type a different search below.' };
   }
+  const today = Limits.localDay(new Date());
+  if (s.retryAt && Limits.localDay(new Date(s.retryAt)) === today) {
+    const at = new Date(s.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return { state: 'on', headline: 'Next run: today at ' + at + ' (' + invites(s.retryLeft) + ')', detail: status };
+  }
   const next =
-    s.lastAutoDay === Limits.localDay(new Date())
+    s.lastAutoDay === today
       ? 'tomorrow after ' + hourText(hour)
       : new Date().getHours() >= hour
-        ? 'within 30 minutes'
+        ? 'within 5 minutes'
         : 'today after ' + hourText(hour);
   return { state: 'on', headline: 'Next run: ' + next + ' (' + invites(perDay) + ')', detail: status };
 }
@@ -67,7 +72,7 @@ async function refresh() {
   const minutes = Math.max(5, Math.round((perDay * 40) / 60 / 5) * 5);
   $('autoHint').textContent =
     invites(perDay) + ' a day, after ' + hourText(s.autoHour ?? Limits.AUTO_HOUR) +
-    '. Its LinkedIn window opens by itself and needs to stay on screen for about ' + minutes + ' minutes.';
+    '. Its LinkedIn window opens by itself for about ' + minutes + ' minutes, then closes. You can keep working; just don’t minimize it.';
 
   $('go').textContent = s.running ? 'Stop' : 'Run now';
   $('go').classList.toggle('stop', !!s.running);

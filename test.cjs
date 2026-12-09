@@ -51,4 +51,20 @@ assert.strictEqual(L.autoDue({ ...on, emptyKeywords: 'old search' }, at(12)), tr
 assert.strictEqual(L.searchUrl('sales manager', 1).endsWith('keywords=sales%20manager'), true);
 assert.strictEqual(L.searchUrl('sales manager', 4).endsWith('&page=4'), true);
 
+// a daily run cut short gets ONE more try 2 hours later, same day only, for what it had left
+const t = (h, m = 0) => new Date(2026, 11, 9, h, m).getTime();
+const cut = { auto: true, runMax: 15, runSent: 6, lastAutoDay: L.localDay(new Date(t(11))) };
+assert.deepStrictEqual(L.retryPlan(cut, t(11)), { retryAt: t(13), retryLeft: 9 });
+assert.strictEqual(L.retryPlan({ ...cut, auto: false }, t(11)), null); // a Run now with the switch off
+assert.strictEqual(L.retryPlan({ ...cut, runSent: 15 }, t(11)), null); // nothing left to send
+assert.strictEqual(L.retryPlan({ ...cut, retriedDay: L.localDay(new Date(t(11))) }, t(11)), null); // once a day
+assert.strictEqual(L.retryPlan({ ...cut, retriedDay: '2026-12-08' }, t(11)).retryLeft, 9); // yesterday's retry doesn't count
+assert.strictEqual(L.retryPlan(cut, t(22, 30)), null); // would land after midnight
+assert.strictEqual(L.retryPlan({ ...cut, lastAutoDay: '2026-12-08' }, t(11)), null); // yesterday's run, ended this morning
+const pending = { retryAt: t(13) };
+assert.strictEqual(L.retryDue(pending, t(12, 55)), false);
+assert.strictEqual(L.retryDue(pending, t(13, 5)), true);
+assert.strictEqual(L.retryDue({ ...pending, running: true }, t(13, 5)), false);
+assert.strictEqual(L.retryDue(pending, new Date(2026, 11, 10, 13, 5).getTime()), false); // next day: dropped
+
 console.log('all good');

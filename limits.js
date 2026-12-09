@@ -10,6 +10,11 @@ const Limits = {
   // Daily run: ~15 a day reaches the weekly 100 while looking like a person, not a burst of 50.
   AUTO_PER_DAY: 15,
   AUTO_HOUR: 10,
+  // A run that makes no progress this long is closed (minimized window, LinkedIn not loading,
+  // frozen tab: any of them would otherwise hold up every later run), then tried once more
+  // this much later for the invites left. A working run checks in every few minutes at most.
+  STALL_MS: 15 * 60000,
+  RETRY_MS: 2 * 3600000,
 
   // Drop timestamps older than a week -- they no longer count against anything.
   prune: (sent, now) => (sent || []).filter((t) => now - t < Limits.WEEK_MS),
@@ -53,6 +58,22 @@ const Limits = {
     s.lastAutoDay !== Limits.localDay(d) &&
     s.emptyKeywords !== s.keywords && // ran out of people: wait for a new search instead of re-paging it daily
     d.getHours() >= (s.autoHour ?? Limits.AUTO_HOUR),
+
+  // A daily run cut short (minimized too long, window closed) gets ONE more try, later the same
+  // day, for what it had left. Once a day, so someone who doesn't want it now is asked once.
+  retryPlan(s, now) {
+    const left = (s.runMax || 0) - (s.runSent || 0);
+    const at = now + Limits.RETRY_MS;
+    const day = Limits.localDay(new Date(now));
+    if (!s.auto || left <= 0 || s.retriedDay === day || Limits.localDay(new Date(at)) !== day) return null;
+    if (s.lastAutoDay !== day) return null; // cut short after midnight: yesterday's batch, not today's
+    return { retryAt: at, retryLeft: left };
+  },
+
+  // Past midnight a pending retry is dropped: the next daily run takes over.
+  retryDue: (s, now) =>
+    !s.running && !!s.retryAt && now >= s.retryAt &&
+    Limits.localDay(new Date(now)) === Limits.localDay(new Date(s.retryAt)),
 
   // 2nd-degree people search: far more people than the suggestions page, and targeted,
   // which matters because targeted invites actually get accepted.

@@ -1,27 +1,71 @@
-// The daily run, and keeping track of which tab a run belongs to.
+// The daily run, its retry, and keeping track of which tab a run belongs to.
 importScripts('limits.js');
 
 const CHECK = 'daily-check';
-const schedule = () => chrome.alarms.create(CHECK, { delayInMinutes: 1, periodInMinutes: 30 });
+// Every 5 minutes: is the daily run due, has a run stalled, is a retry due.
+const schedule = () => chrome.alarms.create(CHECK, { delayInMinutes: 1, periodInMinutes: 5 });
+const timeText = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 chrome.runtime.onInstalled.addListener(async () => {
   schedule();
   // A run from before the update has lost its page script; nothing can carry it on.
-  const { running } = await chrome.storage.local.get('running');
-  if (running) chrome.storage.local.set({ running: false, status: 'Stopped by an update. Press Run now to start again.' });
+  const s = await chrome.storage.local.get(null);
+  if (s.running) endEarly(s, 'Stopped by an update.');
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   schedule(); // alarms can be dropped when Chrome restarts
-  const { running } = await chrome.storage.local.get('running');
-  if (running) chrome.storage.local.set({ running: false, status: 'Stopped: Chrome was closed.' });
+  const s = await chrome.storage.local.get(null);
+  if (s.running) endEarly(s, 'Stopped: Chrome was closed.');
 });
 
-// Checked every 30 minutes, so the run happens the first time the computer is on
+// Checked every few minutes, so the run happens the first time the computer is on
 // after the chosen hour, not only at that exact minute.
-chrome.alarms.onAlarm.addListener((alarm) => alarm.name === CHECK && dailyCheck());
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== CHECK) return;
+  await watchRun();
+  await retryCheck();
+  await dailyCheck();
+});
 
-// now = true is the popup's "Run now": the same run, just without waiting for its hour.
+// A run cut short. Every invite it sent is already saved (the page script saves after each
+// one), so this only ends the run, which closes its window, and books one more try for the rest.
+async function endEarly(s, why) {
+  const plan = Limits.retryPlan(s, Date.now());
+  const next = plan
+    ? ' Trying again at ' + timeText(plan.retryAt) + ' for the other ' + plan.retryLeft + '.'
+    : s.auto ? ' Next run tomorrow.' : '';
+  await chrome.storage.local.set({ running: false, status: why + next, ...plan });
+}
+
+// A run that stopped making progress (window minimized, LinkedIn not loading, tab frozen)
+// would hold up every later run, so after 15 minutes without a check-in it is closed.
+// Keyed on progress, not on the window state, so every kind of stall is caught.
+async function watchRun() {
+  const s = await chrome.storage.local.get(null);
+  if (!s.running) return;
+  if (Date.now() - (s.lastAlive || 0) >= Limits.STALL_MS) {
+    await endEarly(s, 'Closed: no progress for 15 minutes (its window was minimized, or LinkedIn did not load).');
+  }
+}
+
+async function retryCheck() {
+  const s = await chrome.storage.local.get(null);
+  if (!s.retryAt) return;
+  const now = new Date();
+  if (!Limits.retryDue(s, now.getTime())) {
+    // From yesterday: dropped, today's daily run takes over.
+    if (Limits.localDay(new Date(s.retryAt)) !== Limits.localDay(now)) chrome.storage.local.set({ retryAt: null, retryLeft: null });
+    return;
+  }
+  await chrome.storage.local.set({ retryAt: null, retryLeft: null, retriedDay: Limits.localDay(now) });
+  if (!s.auto || !(s.keywords || '').trim()) return; // switched off since
+  const blocked = Limits.blocked(s.sent, now.getTime(), s.dayMax || Limits.DAY_MAX, s.weekMax || Limits.WEEK_MAX);
+  if (blocked) return chrome.storage.local.set({ status: 'Second try skipped. ' + blocked });
+  await openRun(s, s.retryLeft);
+}
+
+// now_ = true is the popup's "Run now": the same run, just without waiting for its hour.
 async function dailyCheck(now_ = false) {
   const s = await chrome.storage.local.get(null);
   const now = new Date();
@@ -39,9 +83,13 @@ async function dailyCheck(now_ = false) {
   const blocked = Limits.blocked(s.sent, now.getTime(), s.dayMax || Limits.DAY_MAX, s.weekMax || Limits.WEEK_MAX);
   if (blocked) return chrome.storage.local.set({ running: false, lastAutoDay: day, status: (now_ ? '' : 'Daily run skipped. ') + blocked });
 
-  const page = s.pageKeywords === s.keywords ? s.searchPage || 1 : 1;
   // Run now also counts as today's run, so the daily one doesn't send a second batch.
-  await chrome.storage.local.set({ running: false, lastAutoDay: day, status: 'Starting...' });
+  await chrome.storage.local.set({ running: false, lastAutoDay: day, retryAt: null, retryLeft: null, status: 'Starting...' });
+  await openRun(s, s.autoPerDay || Limits.AUTO_PER_DAY);
+}
+
+async function openRun(s, runMax) {
+  const page = s.pageKeywords === s.keywords ? s.searchPage || 1 : 1;
   // Its own window, because LinkedIn only draws the Connect buttons on a page that is on screen.
   // Wide enough to keep LinkedIn's desktop layout.
   const win = await chrome.windows.create({
@@ -55,28 +103,28 @@ async function dailyCheck(now_ = false) {
     running: true,
     runTabId: win.tabs[0].id,
     autoWindowId: win.id,
-    runMax: s.autoPerDay || Limits.AUTO_PER_DAY,
+    runMax,
     runSent: 0,
+    lastAlive: Date.now(), // the 15 minutes start now; the page script checks in from here
+    status: 'Starting...',
   });
 }
 
 // The page script asks which tab it is in; only the run's own tab may click.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg === 'tabId') reply(sender.tab ? sender.tab.id : null);
-  // Switching the daily run on checks straight away instead of up to 30 minutes later.
+  // Switching the daily run on checks straight away instead of up to 5 minutes later.
   if (msg === 'checkNow') dailyCheck();
   if (msg === 'runNow') dailyCheck(true);
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const s = await chrome.storage.local.get(['running', 'runTabId']);
-  if (s.running && s.runTabId === tabId) {
-    chrome.storage.local.set({ running: false, status: 'Stopped: the LinkedIn window was closed.' });
-  }
+  const s = await chrome.storage.local.get(null);
+  if (s.running && s.runTabId === tabId) endEarly(s, 'Stopped: the LinkedIn window was closed.');
 });
 
-// When a daily run ends, close its window so nobody has to tidy up. Left open when
-// it got stuck, so the person can see what LinkedIn is showing.
+// When a run ends, close its window so nobody has to tidy up. Left open when it got
+// stuck, so the person can see what LinkedIn is showing.
 chrome.storage.onChanged.addListener(async (c) => {
   if (!c.running || c.running.newValue !== false) return;
   const { autoWindowId, status } = await chrome.storage.local.get(['autoWindowId', 'status']);

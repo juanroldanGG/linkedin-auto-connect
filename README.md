@@ -25,10 +25,16 @@ Deployed to the team via Google Workspace Admin console (force install).
 
 - "Connect automatically every day": once a day, from the chosen hour (default 10:00), it opens
   its own LinkedIn window, sends the day's invites (default 15) and closes the window.
-- Checked every 30 minutes, so if the computer was off at 10:00 it runs the next time
+- Checked every 5 minutes, so if the computer was off at 10:00 it runs the next time
   Chrome is open. It never runs twice in a day and still obeys the daily/weekly caps.
-- The window must stay on screen (about 10 minutes): LinkedIn does not draw the Connect
-  buttons on a hidden page, so a covered window just pauses until it is visible again.
+- LinkedIn does not draw the Connect buttons on a hidden page, so a hidden window pauses.
+  Covered windows are fine for the team: since 2026-12-09 the Admin console sets
+  "Occluded window rendering" (`WindowOcclusionEnabled`) to off for Ground Game LLC.
+  Minimized still pauses.
+- Since 1.3.0: a run with no progress for ~15 minutes (window minimized, LinkedIn not loading,
+  frozen tab) is closed. A run cut short like that, or by closing its window, tries ONCE more
+  2 hours later (same day only, daily-run switch on) for the invites it had left.
+  Every invite is saved as it is sent, so cutting a run short never loses anything.
 - When a search runs out of people the daily run pauses (the popup says so) until the
   search words are changed, instead of paging through the same list every day.
 - If it gets stuck on LinkedIn's "Add a note?" box the window stays open so you can see it.
