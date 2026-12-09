@@ -151,7 +151,7 @@ async function run() {
       // LinkedIn stops drawing the Connect buttons while the tab is in the background.
       // Wait it out instead of concluding we've run out of people.
       if (document.hidden) {
-        await chrome.storage.local.set({ status: 'Paused - keep the LinkedIn window on screen.' });
+        await chrome.storage.local.set({ status: 'Paused: its LinkedIn window is minimized or covered. Bring it back on screen.' });
         await sleep(5000);
         continue;
       }
@@ -191,7 +191,7 @@ async function run() {
       await sleep(rand(1200, 2500));
       if (!(await waitInvited(btn))) {
         await saveStuckHtml();
-        return stop('Could not send that invite. Open this popup and press the copy button below.');
+        return stop('Could not send that invite. Press "Copy details for support" below and send it to Juan.');
       }
 
       sent.push(now);
@@ -205,7 +205,7 @@ async function run() {
         emptyKeywords: null, // someone was invited, so this search is not used up
         status: 'Sent ' + u.day + ' today, ' + u.week + ' this week.',
       });
-      if (s.runMax && runSent >= s.runMax) return stop('Daily run done: sent ' + runSent + '. Next one tomorrow.');
+      if (s.runMax && runSent >= s.runMax) return stop('Done: sent ' + runSent + '.');
 
       // Slow and irregular on purpose: ~50 invites spread across roughly half an hour.
       await sleep(rand(15000, 40000));

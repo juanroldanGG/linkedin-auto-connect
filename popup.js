@@ -1,106 +1,121 @@
 const $ = (id) => document.getElementById(id);
+const invites = (n) => n + (n === 1 ? ' invite' : ' invites');
+const hourText = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+
+for (let h = 0; h < 24; h++) $('autoHour').add(new Option(hourText(h), h));
+// The statuses a run ends on when it needs a person (the window is kept open for these too).
+const needsLook = (status) => /^(Stuck|Could not|LinkedIn says)/.test(status || '');
+
+// The one line that says what is going on, plus a second line on what to do about it.
+function summary(s) {
+  const perDay = s.autoPerDay || Limits.AUTO_PER_DAY;
+  const hour = s.autoHour ?? Limits.AUTO_HOUR;
+  const status = s.status || '';
+  if (s.running) {
+    return {
+      state: 'running',
+      headline: s.runMax ? 'Running: ' + (s.runSent || 0) + ' of ' + s.runMax + ' sent' : 'Running',
+      detail: /^Paused/.test(status)
+        ? status
+        : 'Keep its LinkedIn window in view until it finishes. It pauses if that window is minimized or fully covered.',
+    };
+  }
+  if (needsLook(status)) return { state: 'attention', headline: 'Needs a look', detail: status };
+  if (!s.auto) {
+    return { state: 'off', headline: 'Automatic runs are off', detail: status || 'Turn them on below, or press Run now.' };
+  }
+  if (s.emptyKeywords && s.emptyKeywords === s.keywords) {
+    return { state: 'attention', headline: 'Nobody left to invite for this search', detail: 'Type a different search below.' };
+  }
+  const next =
+    s.lastAutoDay === Limits.localDay(new Date())
+      ? 'tomorrow after ' + hourText(hour)
+      : new Date().getHours() >= hour
+        ? 'within 30 minutes'
+        : 'today after ' + hourText(hour);
+  return { state: 'on', headline: 'Next run: ' + next + ' (' + invites(perDay) + ')', detail: status };
+}
 
 let first = true;
 
 async function refresh() {
   const s = await chrome.storage.local.get(null);
-  const now = Date.now();
-  const u = Limits.used(s.sent, now);
-  const dayMax = s.dayMax || Limits.DAY_MAX;
+  const u = Limits.used(s.sent, Date.now());
   const weekMax = s.weekMax || Limits.WEEK_MAX;
-  const autoHour = s.autoHour ?? Limits.AUTO_HOUR;
+  const perDay = s.autoPerDay || Limits.AUTO_PER_DAY;
 
   // Fill the boxes once. Refilling them on every status tick wiped whatever was being typed.
   if (first) {
     first = false;
     $('keywords').value = s.keywords || '';
-    $('dayMax').value = dayMax;
-    $('weekMax').value = weekMax;
     $('auto').checked = !!s.auto;
-    $('autoPerDay').value = s.autoPerDay || Limits.AUTO_PER_DAY;
-    $('autoHour').value = autoHour;
+    $('autoPerDay').value = perDay;
+    $('autoHour').value = s.autoHour ?? Limits.AUTO_HOUR;
+    $('dayMax').value = s.dayMax || Limits.DAY_MAX;
+    $('weekMax').value = weekMax;
   }
-  $('go').textContent = s.running ? 'Stop' : 'Start';
-  // Only offered after the invite dialog defeats us, so the markup can be pasted to a human.
-  $('diag').hidden = !s.stuckHtml;
 
-  const daily = !s.auto
-    ? ''
-    : s.emptyKeywords && s.emptyKeywords === s.keywords
-      ? '\nDaily run: paused, nobody left for this search. Type a new one.'
-      : s.lastAutoDay === Limits.localDay(new Date())
-      ? '\nDaily run: done for today.'
-      : '\nDaily run: today, from ' + autoHour + ':00.';
-  $('status').textContent =
-    (s.status || 'Ready.') + '\n' + u.day + ' of ' + dayMax + ' today, ' + u.week + ' of ' + weekMax + ' this week.' + daily;
+  const v = summary(s);
+  $('card').dataset.state = v.state;
+  $('headline').textContent = v.headline;
+  $('detail').textContent = v.detail;
+  $('weekBar').max = weekMax;
+  $('weekBar').value = Math.min(u.week, weekMax);
+  $('week').textContent = u.week + ' of ' + weekMax + ' invites this week, ' + u.day + ' today';
+  $('diag').hidden = !s.stuckHtml || s.running || !needsLook(s.status);
+
+  const minutes = Math.max(5, Math.round((perDay * 40) / 60 / 5) * 5);
+  $('autoHint').textContent =
+    invites(perDay) + ' a day, after ' + hourText(s.autoHour ?? Limits.AUTO_HOUR) +
+    '. Its LinkedIn window opens by itself and needs to stay on screen for about ' + minutes + ' minutes.';
+
+  $('go').textContent = s.running ? 'Stop' : 'Run now';
+  $('go').classList.toggle('stop', !!s.running);
 }
 
-const saveAuto = () => {
-  const hour = parseInt($('autoHour').value, 10);
-  return chrome.storage.local.set({
-    auto: $('auto').checked,
-    autoPerDay: +$('autoPerDay').value || Limits.AUTO_PER_DAY,
-    autoHour: hour >= 0 && hour <= 23 ? hour : Limits.AUTO_HOUR,
+const num = (id, fallback, max) => Math.min(max, Math.max(1, parseInt($(id).value, 10) || fallback));
+const save = () =>
+  chrome.storage.local.set({
     keywords: $('keywords').value.trim(),
+    auto: $('auto').checked,
+    autoPerDay: num('autoPerDay', Limits.AUTO_PER_DAY, 50),
+    autoHour: +$('autoHour').value,
+    dayMax: num('dayMax', Limits.DAY_MAX, 60),
+    weekMax: num('weekMax', Limits.WEEK_MAX, 150),
   });
+
+const needSearch = () => {
+  $('keywords').focus();
+  return chrome.storage.local.set({ status: 'Type who you want to connect with first.' });
 };
 
-$('auto').onchange = () => {
+$('autoPerDay').onchange = $('autoHour').onchange = $('dayMax').onchange = $('weekMax').onchange = save;
+// Touching the search gives a used-up one another chance (people withdraw, new people join).
+$('keywords').onchange = () => chrome.storage.local.set({ emptyKeywords: null }).then(save);
+
+$('auto').onchange = async () => {
   if ($('auto').checked && !$('keywords').value.trim()) {
     $('auto').checked = false;
-    return chrome.storage.local.set({ status: 'Type who you want to add first.' });
+    return needSearch();
   }
-  saveAuto().then(() => $('auto').checked && chrome.runtime.sendMessage('checkNow'));
+  await save();
+  // Switching it on checks straight away instead of up to 30 minutes later.
+  if ($('auto').checked) chrome.runtime.sendMessage('checkNow');
 };
-$('autoPerDay').onchange = $('autoHour').onchange = saveAuto;
-// Touching the search gives a used-up one another chance (people withdraw, new people join).
-$('keywords').onchange = () => chrome.storage.local.set({ emptyKeywords: null }).then(saveAuto);
+
+$('go').onclick = async () => {
+  const { running } = await chrome.storage.local.get('running');
+  if (running) return chrome.storage.local.set({ running: false, status: 'Stopped.' });
+  if (!$('keywords').value.trim()) return needSearch();
+  await save();
+  // Same as the daily run, just now: its own window, so the tab you are on is left alone.
+  chrome.runtime.sendMessage('runNow');
+};
 
 $('diag').onclick = async () => {
   const { stuckHtml } = await chrome.storage.local.get('stuckHtml');
   await navigator.clipboard.writeText(stuckHtml || '');
-  $('diag').textContent = 'Copied - paste it to Claude';
-};
-
-$('go').onclick = async () => {
-  const s = await chrome.storage.local.get(['running', 'sent', 'searchPage', 'pageKeywords']);
-  if (s.running) {
-    await chrome.storage.local.set({ running: false, status: 'Stopped.' });
-    return refresh();
-  }
-
-  const dayMax = +$('dayMax').value;
-  const weekMax = +$('weekMax').value;
-  const now = Date.now();
-
-  // Don't even open the tab if there's nothing left in the budget.
-  const reason = Limits.blocked(s.sent, now, dayMax, weekMax);
-  if (reason) {
-    await chrome.storage.local.set({ status: reason });
-    return refresh();
-  }
-
-  const keywords = $('keywords').value.trim();
-  if (!keywords) {
-    await chrome.storage.local.set({ status: 'Type who you want to add first.' });
-    return refresh();
-  }
-
-  const page = s.pageKeywords === keywords ? s.searchPage || 1 : 1;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  await chrome.tabs.update(tab.id, { url: Limits.searchUrl(keywords, page) });
-  // Marked as this tab's run after navigating, so the page being left doesn't start one.
-  await chrome.storage.local.set({
-    running: true,
-    status: 'Starting...',
-    dayMax,
-    weekMax,
-    keywords,
-    runTabId: tab.id,
-    runMax: null,
-    runSent: 0,
-  });
-  refresh();
+  $('diag').textContent = 'Copied. Send it to Juan.';
 };
 
 chrome.storage.onChanged.addListener(refresh);

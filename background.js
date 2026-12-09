@@ -8,7 +8,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   schedule();
   // A run from before the update has lost its page script; nothing can carry it on.
   const { running } = await chrome.storage.local.get('running');
-  if (running) chrome.storage.local.set({ running: false, status: 'Stopped by an update. Press Start again.' });
+  if (running) chrome.storage.local.set({ running: false, status: 'Stopped by an update. Press Run now to start again.' });
 });
 
 chrome.runtime.onStartup.addListener(async () => {
@@ -21,10 +21,12 @@ chrome.runtime.onStartup.addListener(async () => {
 // after the chosen hour, not only at that exact minute.
 chrome.alarms.onAlarm.addListener((alarm) => alarm.name === CHECK && dailyCheck());
 
-async function dailyCheck() {
+// now = true is the popup's "Run now": the same run, just without waiting for its hour.
+async function dailyCheck(now_ = false) {
   const s = await chrome.storage.local.get(null);
   const now = new Date();
-  if (!Limits.autoDue(s, now)) return;
+  if (!now_ && !Limits.autoDue(s, now)) return;
+  if (!(s.keywords || '').trim()) return;
 
   if (s.running) {
     // A run is still marked on: leave it if its tab is still on a LinkedIn search,
@@ -35,10 +37,11 @@ async function dailyCheck() {
 
   const day = Limits.localDay(now);
   const blocked = Limits.blocked(s.sent, now.getTime(), s.dayMax || Limits.DAY_MAX, s.weekMax || Limits.WEEK_MAX);
-  if (blocked) return chrome.storage.local.set({ running: false, lastAutoDay: day, status: 'Daily run skipped. ' + blocked });
+  if (blocked) return chrome.storage.local.set({ running: false, lastAutoDay: day, status: (now_ ? '' : 'Daily run skipped. ') + blocked });
 
   const page = s.pageKeywords === s.keywords ? s.searchPage || 1 : 1;
-  await chrome.storage.local.set({ running: false, lastAutoDay: day, status: 'Daily run starting...' });
+  // Run now also counts as today's run, so the daily one doesn't send a second batch.
+  await chrome.storage.local.set({ running: false, lastAutoDay: day, status: 'Starting...' });
   // Its own window, because LinkedIn only draws the Connect buttons on a page that is on screen.
   // Wide enough to keep LinkedIn's desktop layout.
   const win = await chrome.windows.create({
@@ -62,6 +65,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg === 'tabId') reply(sender.tab ? sender.tab.id : null);
   // Switching the daily run on checks straight away instead of up to 30 minutes later.
   if (msg === 'checkNow') dailyCheck();
+  if (msg === 'runNow') dailyCheck(true);
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
@@ -78,5 +82,5 @@ chrome.storage.onChanged.addListener(async (c) => {
   const { autoWindowId, status } = await chrome.storage.local.get(['autoWindowId', 'status']);
   if (!autoWindowId) return;
   await chrome.storage.local.remove('autoWindowId');
-  if (!/^(Stuck|Could not)/.test(status || '')) chrome.windows.remove(autoWindowId).catch(() => {});
+  if (!/^(Stuck|Could not|LinkedIn says)/.test(status || '')) chrome.windows.remove(autoWindowId).catch(() => {});
 });

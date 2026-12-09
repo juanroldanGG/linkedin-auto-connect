@@ -1,29 +1,99 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <style>
-  body { width: 260px; font: 14px system-ui; padding: 12px; margin: 0; }
-  h1 { font-size: 15px; margin: 0 0 4px; }
-  p.hint { font-size: 11px; color: #666; margin: 0 0 10px; }
-  label { display: block; margin: 8px 0 4px; font-size: 12px; color: #555; }
-  input { width: 60px; padding: 4px; }
-  button { width: 100%; padding: 10px; margin-top: 12px; font-size: 14px; cursor: pointer; }
-  #status { margin-top: 10px; font-size: 12px; color: #222; min-height: 34px; white-space: pre-line; }
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #1f1f1f);
+    --card: light-dark(#f3f6f8, #2b2b2b);
+    --text: light-dark(#1d2226, #ececec);
+    --muted: light-dark(#56626c, #a9b1b8);
+    --line: light-dark(#d5dbe0, #3d3d3d);
+    --track: light-dark(#8c959d, #777777); /* switch "off": 3:1 against the page */
+    --brand: light-dark(#0a66c2, #70b5f9);
+    --brand-text: light-dark(#ffffff, #0b1a2a);
+    --danger: light-dark(#b42318, #ff8a80);
+    --ok: light-dark(#057642, #6fd39b);
+    --warn: light-dark(#a35b00, #f2b45c);
+    accent-color: var(--brand);
+  }
+  * { box-sizing: border-box; }
+  body { width: 320px; margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+
+  .card { background: var(--card); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+  #headline { font-weight: 600; display: flex; align-items: flex-start; gap: 8px; }
+  #headline::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--track); }
+  .card[data-state="running"] #headline::before { background: var(--ok); }
+  .card[data-state="on"] #headline::before { background: var(--brand); }
+  .card[data-state="attention"] #headline::before { background: var(--warn); }
+  #detail { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  #detail:empty { display: none; }
+  progress { display: block; width: 100%; height: 6px; margin-top: 12px; }
+  #week { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  #diag { display: block; background: none; border: 0; padding: 0; margin-top: 8px; color: var(--brand); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+  #diag[hidden] { display: none; }
+
+  label.field { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="number"], select {
+    font: inherit; color: inherit; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px;
+  }
+  input[type="text"] { width: 100%; }
+  .hint { display: block; color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+
+  .switch-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 12px 0; border-block: 1px solid var(--line); cursor: pointer; }
+  .switch-row strong { display: block; }
+  /* Chrome has no native switch yet, so the checkbox is drawn as one; role="switch" tells screen readers. */
+  input[switch] { appearance: none; flex: none; position: relative; width: 40px; height: 22px; margin: 0; border-radius: 11px; background: var(--track); cursor: pointer; transition: background 0.15s; }
+  input[switch]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: translate 0.15s; }
+  input[switch]:checked { background: var(--brand); }
+  input[switch]:checked::before { translate: 18px 0; }
+
+  button.primary { width: 100%; margin-top: 16px; padding: 10px; border: 0; border-radius: 20px; font: inherit; font-weight: 600; background: var(--brand); color: var(--brand-text); cursor: pointer; }
+  button.primary.stop { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger); }
+
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 13px; }
+  .row input[type="number"] { width: 72px; }
+
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { input[switch], input[switch]::before { transition: none; } }
 </style>
+
 <h1>LinkedIn Auto Connect</h1>
-<p class="hint">Run it whenever. It tops you up to the weekly limit and refuses to go over.</p>
-<label>Who to add (job title, industry, city)</label>
-<input id="keywords" type="text" placeholder="logistics Medellin" style="width: 100%; box-sizing: border-box;">
-<label>Max per day</label>
-<input id="dayMax" type="number" min="1" max="60" value="50">
-<label>Max per week</label>
-<input id="weekMax" type="number" min="1" max="150" value="100">
-<label><input id="auto" type="checkbox" style="width: auto; vertical-align: middle;"> Run by itself every day</label>
-<label>Invites per daily run</label>
-<input id="autoPerDay" type="number" min="1" max="50" value="15">
-<label>Not before (hour, 0-23)</label>
-<input id="autoHour" type="number" min="0" max="23" value="10">
-<button id="go">Start</button>
-<div id="status"></div>
-<button id="diag" hidden>Copy what it got stuck on</button>
+
+<section class="card" id="card" aria-live="polite">
+  <div id="headline">Loading...</div>
+  <div id="detail"></div>
+  <progress id="weekBar" max="100" value="0"></progress>
+  <div id="week"></div>
+  <button id="diag" hidden>Copy details for support</button>
+</section>
+
+<label class="field" for="keywords">Who do you want to connect with?</label>
+<input id="keywords" type="text" placeholder="e.g. sales manager Bogota" autocomplete="off">
+<span class="hint">A job title, industry or city. It invites people from this LinkedIn search.</span>
+
+<label class="switch-row">
+  <input id="auto" type="checkbox" switch role="switch">
+  <span>
+    <strong>Connect automatically every day</strong>
+    <span class="hint" id="autoHint"></span>
+  </span>
+</label>
+
+<button id="go" class="primary">Run now</button>
+
+<details>
+  <summary>Settings</summary>
+  <div class="row"><label for="autoPerDay">Invites per day</label><input id="autoPerDay" type="number" min="1" max="50"></div>
+  <div class="row"><label for="autoHour">Start after</label><select id="autoHour"></select></div>
+  <div class="row"><label for="dayMax">Safety limit per day</label><input id="dayMax" type="number" min="1" max="60"></div>
+  <div class="row"><label for="weekMax">Safety limit per week</label><input id="weekMax" type="number" min="1" max="150"></div>
+  <span class="hint">LinkedIn allows about 100 invites a week. Going over can get the account restricted.</span>
+</details>
+
 <script src="limits.js"></script>
 <script src="popup.js"></script>

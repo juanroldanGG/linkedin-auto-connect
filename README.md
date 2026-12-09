@@ -23,7 +23,7 @@ Deployed to the team via Google Workspace Admin console (force install).
 
 ## Daily run (since 1.1.0, off unless switched on in the popup)
 
-- "Run by itself every day": once a day, from the chosen hour (default 10:00), it opens
+- "Connect automatically every day": once a day, from the chosen hour (default 10:00), it opens
   its own LinkedIn window, sends the day's invites (default 15) and closes the window.
 - Checked every 30 minutes, so if the computer was off at 10:00 it runs the next time
   Chrome is open. It never runs twice in a day and still obeys the daily/weekly caps.
@@ -32,6 +32,9 @@ Deployed to the team via Google Workspace Admin console (force install).
 - When a search runs out of people the daily run pauses (the popup says so) until the
   search words are changed, instead of paging through the same list every day.
 - If it gets stuck on LinkedIn's "Add a note?" box the window stays open so you can see it.
+- "Run now" (since 1.2.0) is the same run without waiting for the hour: its own window,
+  one day's batch, and it counts as that day's run. It no longer takes over the tab you
+  are on. The per-day and per-week caps sit under "Settings" as safety limits.
 
 ## Releasing an update
 
