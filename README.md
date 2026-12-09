@@ -17,6 +17,21 @@ Deployed to the team via Google Workspace Admin console (force install).
 - Pauses (does not quit) if the tab goes to the background, since LinkedIn stops
   rendering the Connect buttons there.
 - Cannot invite the same person twice: LinkedIn replaces Connect with "Pending".
+- Only the tab a run was started in clicks anything; other LinkedIn tabs are left alone.
+- Remembers which results page it reached, so the next run starts there instead of
+  paging past everyone it already invited.
+
+## Daily run (since 1.1.0, off unless switched on in the popup)
+
+- "Run by itself every day": once a day, from the chosen hour (default 10:00), it opens
+  its own LinkedIn window, sends the day's invites (default 15) and closes the window.
+- Checked every 30 minutes, so if the computer was off at 10:00 it runs the next time
+  Chrome is open. It never runs twice in a day and still obeys the daily/weekly caps.
+- The window must stay on screen (about 10 minutes): LinkedIn does not draw the Connect
+  buttons on a hidden page, so a covered window just pauses until it is visible again.
+- When a search runs out of people the daily run pauses (the popup says so) until the
+  search words are changed, instead of paging through the same list every day.
+- If it gets stuck on LinkedIn's "Add a note?" box the window stays open so you can see it.
 
 ## Releasing an update
 

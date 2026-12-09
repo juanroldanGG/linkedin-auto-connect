@@ -1,10 +1,20 @@
-// Runs on linkedin.com/mynetwork/*. Clicks Connect buttons slowly, stops at the caps.
+// Runs on linkedin.com/mynetwork/* and /search/*. Clicks Connect buttons slowly, stops at the caps.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
 
-const get = () => chrome.storage.local.get(['running', 'sent', 'dayMax', 'weekMax']);
+const get = () =>
+  chrome.storage.local.get(['running', 'sent', 'dayMax', 'weekMax', 'keywords', 'runTabId', 'runMax', 'runSent']);
 const stop = (status) => chrome.storage.local.set({ running: false, status });
+
+// Only the tab the run was started in clicks anything. Before, every open LinkedIn
+// search tab ran its own loop -- including a tab someone was using by hand.
+const myTabId = chrome.runtime.sendMessage('tabId').catch(() => null);
+const isRunner = async (s) => !!s.running && s.runTabId != null && s.runTabId === (await myTabId);
+
+// Where in the search we are, so the next run starts here instead of paging past
+// everyone it already invited (page turns count against LinkedIn's search allowance).
+const currentPage = () => +new URLSearchParams(location.search).get('page') || 1;
 
 // LinkedIn labels these "Invite <name> to connect". Already-invited people show
 // "Pending" instead, so the same person can never be clicked twice.
@@ -19,7 +29,10 @@ function connectButtons() {
 // Search results are paginated ~10 per page, so we have to turn the page to reach a real target.
 function nextPageButton() {
   return [...document.querySelectorAll('button, a')].find(
-    (b) => /^Next$/i.test(b.innerText.trim()) && !b.disabled && b.offsetParent !== null
+    (b) =>
+      (/^Next$/i.test(b.innerText.trim()) || b.getAttribute('aria-label') === 'Next') &&
+      !b.disabled &&
+      b.offsetParent !== null
   );
 }
 
@@ -124,6 +137,7 @@ async function run() {
     while (true) {
       const s = await get();
       if (!s.running) return stop('Stopped.');
+      if (!(await isRunner(s))) return; // another tab's run
 
       const now = Date.now();
       const sent = Limits.prune(s.sent, now);
@@ -137,7 +151,7 @@ async function run() {
       // LinkedIn stops drawing the Connect buttons while the tab is in the background.
       // Wait it out instead of concluding we've run out of people.
       if (document.hidden) {
-        await chrome.storage.local.set({ status: 'Paused - bring the LinkedIn tab back to the front.' });
+        await chrome.storage.local.set({ status: 'Paused - keep the LinkedIn window on screen.' });
         await sleep(5000);
         continue;
       }
@@ -154,10 +168,15 @@ async function run() {
       }
       if (!buttons.length) {
         const next = nextPageButton();
-        if (!next) return stop('No more people to add. Try a different search.');
+        if (!next) {
+          // Start from the top next time: people who never answered may show Connect again.
+          await chrome.storage.local.set({ searchPage: 1, pageKeywords: s.keywords, emptyKeywords: s.keywords });
+          return stop('No more people to add for "' + s.keywords + '". Try a different search.');
+        }
         await chrome.storage.local.set({ status: 'Moving to the next page...' });
         next.click();
         await sleep(rand(4000, 7000));
+        await chrome.storage.local.set({ searchPage: currentPage(), pageKeywords: s.keywords });
         continue;
       }
 
@@ -171,10 +190,15 @@ async function run() {
 
       sent.push(now);
       const u = Limits.used(sent, now);
+      const runSent = (s.runSent || 0) + 1;
       await chrome.storage.local.set({
         sent,
+        runSent,
+        searchPage: currentPage(), // also here: a page turn that reloads the page ends the script before it can save
+        pageKeywords: s.keywords,
         status: 'Sent ' + u.day + ' today, ' + u.week + ' this week.',
       });
+      if (s.runMax && runSent >= s.runMax) return stop('Daily run done: sent ' + runSent + '. Next one tomorrow.');
 
       // Slow and irregular on purpose: ~50 invites spread across roughly half an hour.
       await sleep(rand(15000, 40000));
@@ -190,8 +214,7 @@ async function run() {
 // clear the dialog -- and never click Connect or touch the counters.
 async function helpFromSubframe() {
   for (;;) {
-    const s = await chrome.storage.local.get('running');
-    if (s.running) {
+    if (await isRunner(await chrome.storage.local.get(['running', 'runTabId']))) {
       const send = sendButton();
       if (send) {
         await sleep(rand(600, 1400));
@@ -203,11 +226,15 @@ async function helpFromSubframe() {
 }
 
 if (window === window.top) {
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg === 'start') run();
+  // Starts when this tab becomes the run's tab: the popup's Start, or the daily run's window.
+  chrome.storage.onChanged.addListener(async (c) => {
+    if (c.running || c.runTabId) {
+      const s = await get();
+      if (await isRunner(s)) run();
+    }
   });
-  // Resume automatically after the popup navigates this tab to the right page.
-  get().then((s) => s.running && run());
+  // ...or is already it when the page loads (the popup navigates this tab, then starts).
+  get().then(async (s) => (await isRunner(s)) && run());
 } else {
   helpFromSubframe();
 }

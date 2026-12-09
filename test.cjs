@@ -32,4 +32,23 @@ sent = stamps(70, 3 * DAY);
 assert.strictEqual(L.blocked(sent, now, 50, 100), null);
 assert.deepStrictEqual(L.used(sent, now), { day: 0, week: 70 });
 
+// daily run: once a day, not before the chosen hour, only when switched on with a search
+const at = (h, day = 9) => new Date(2026, 11, day, h, 0); // local time, like the computer's
+const on = { auto: true, keywords: 'SDR', autoHour: 10 };
+assert.strictEqual(L.autoDue(on, at(9)), false); // too early
+assert.strictEqual(L.autoDue(on, at(10)), true);
+assert.strictEqual(L.autoDue({ ...on, lastAutoDay: L.localDay(at(10)) }, at(16)), false); // already ran today
+assert.strictEqual(L.autoDue({ ...on, lastAutoDay: L.localDay(at(10)) }, at(10, 10)), true); // next day
+assert.strictEqual(L.autoDue({ ...on, auto: false }, at(12)), false);
+assert.strictEqual(L.autoDue({ ...on, keywords: '  ' }, at(12)), false);
+assert.strictEqual(L.autoDue({ auto: true, keywords: 'SDR' }, at(10)), true); // default hour
+assert.strictEqual(L.autoDue({ ...on, autoHour: 0 }, at(0)), true); // midnight is a real choice, not "unset"
+
+assert.strictEqual(L.autoDue({ ...on, emptyKeywords: 'SDR' }, at(12)), false); // nobody left for this search
+assert.strictEqual(L.autoDue({ ...on, emptyKeywords: 'old search' }, at(12)), true);
+
+// searches resume on the page the last run reached
+assert.strictEqual(L.searchUrl('sales manager', 1).endsWith('keywords=sales%20manager'), true);
+assert.strictEqual(L.searchUrl('sales manager', 4).endsWith('&page=4'), true);
+
 console.log('all good');

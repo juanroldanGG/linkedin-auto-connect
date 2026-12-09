@@ -7,7 +7,8 @@ VERSION=$(node -p "require('./manifest.json').version")
 ID=$(cat extension-id.txt)
 URL="https://juanroldangg.github.io/linkedin-auto-connect"
 
-cp manifest.json limits.js content.js popup.html popup.js build/
+mkdir -p build  # gitignored, so a fresh checkout has none
+cp manifest.json limits.js content.js background.js popup.html popup.js build/
 rm -f build.crx
 "/c/Program Files/Google/Chrome/Application/chrome.exe" \
   --pack-extension="$(pwd -W)\build" --pack-extension-key="$(pwd -W)\build.pem" --no-message-box
