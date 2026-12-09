@@ -52,7 +52,9 @@ $('auto').onchange = () => {
   }
   saveAuto().then(() => $('auto').checked && chrome.runtime.sendMessage('checkNow'));
 };
-$('autoPerDay').onchange = $('autoHour').onchange = $('keywords').onchange = saveAuto;
+$('autoPerDay').onchange = $('autoHour').onchange = saveAuto;
+// Touching the search gives a used-up one another chance (people withdraw, new people join).
+$('keywords').onchange = () => chrome.storage.local.set({ emptyKeywords: null }).then(saveAuto);
 
 $('diag').onclick = async () => {
   const { stuckHtml } = await chrome.storage.local.get('stuckHtml');

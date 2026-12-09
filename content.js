@@ -170,7 +170,13 @@ async function run() {
         const next = nextPageButton();
         if (!next) {
           // Start from the top next time: people who never answered may show Connect again.
-          await chrome.storage.local.set({ searchPage: 1, pageKeywords: s.keywords, emptyKeywords: s.keywords });
+          await chrome.storage.local.set({ searchPage: 1, pageKeywords: s.keywords });
+          // Only a page that shows people, all already invited, means the search is used up.
+          // A page with nobody on it is a slow load or a LinkedIn notice: try again next run.
+          if (!document.querySelector('a[href*="/in/"]')) {
+            return stop('LinkedIn showed nobody on this page. Will try again next run.');
+          }
+          await chrome.storage.local.set({ emptyKeywords: s.keywords });
           return stop('No more people to add for "' + s.keywords + '". Try a different search.');
         }
         await chrome.storage.local.set({ status: 'Moving to the next page...' });
@@ -196,6 +202,7 @@ async function run() {
         runSent,
         searchPage: currentPage(), // also here: a page turn that reloads the page ends the script before it can save
         pageKeywords: s.keywords,
+        emptyKeywords: null, // someone was invited, so this search is not used up
         status: 'Sent ' + u.day + ' today, ' + u.week + ' this week.',
       });
       if (s.runMax && runSent >= s.runMax) return stop('Daily run done: sent ' + runSent + '. Next one tomorrow.');
