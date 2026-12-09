@@ -7,8 +7,10 @@ const Limits = {
   WEEK_MAX: 100,
   DAY_MS: 86400000,
   WEEK_MS: 604800000,
-  // Daily run: ~15 a day reaches the weekly 100 while looking like a person, not a burst of 50.
-  AUTO_PER_DAY: 15,
+  // A real daily total: every run that day (daily, Run now, retry) shares it. 25 reaches
+  // LinkedIn's ~100 a week in 4 days, for laptops that are off at weekends; once the week's
+  // 100 are used the weekly cap skips the remaining days. Was 15 until 1.4.0.
+  AUTO_PER_DAY: 25,
   AUTO_HOUR: 10,
   // A run that makes no progress this long is closed (minimized window, LinkedIn not loading,
   // frozen tab: any of them would otherwise hold up every later run), then tried once more
@@ -50,6 +52,11 @@ const Limits = {
 
   // YYYY-MM-DD in the computer's own time zone.
   localDay: (d) => d.toLocaleDateString('sv-SE'),
+
+  // Invites sent today (calendar day on this computer) and what is left of the daily total.
+  sentToday: (sent, now) =>
+    (sent || []).filter((t) => Limits.localDay(new Date(t)) === Limits.localDay(new Date(now))).length,
+  leftToday: (s, now) => Math.max(0, (s.autoPerDay || Limits.AUTO_PER_DAY) - Limits.sentToday(s.sent, now)),
 
   // The daily run is due once a day, from the chosen hour on, when switched on with a search.
   autoDue: (s, d) =>

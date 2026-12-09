@@ -6,10 +6,12 @@ const CHECK = 'daily-check';
 const schedule = () => chrome.alarms.create(CHECK, { delayInMinutes: 1, periodInMinutes: 5 });
 const timeText = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async (details) => {
   schedule();
   // A run from before the update has lost its page script; nothing can carry it on.
   const s = await chrome.storage.local.get(null);
+  // 15 was the old default the popup saved for everyone; 25 replaced it (1.4.0). A number someone chose stays.
+  if (details.reason === 'update' && s.autoPerDay === 15) await chrome.storage.local.set({ autoPerDay: 25 });
   if (s.running) endEarly(s, 'Stopped by an update.');
 });
 
@@ -62,7 +64,8 @@ async function retryCheck() {
   if (!s.auto || !(s.keywords || '').trim()) return; // switched off since
   const blocked = Limits.blocked(s.sent, now.getTime(), s.dayMax || Limits.DAY_MAX, s.weekMax || Limits.WEEK_MAX);
   if (blocked) return chrome.storage.local.set({ status: 'Second try skipped. ' + blocked });
-  await openRun(s, s.retryLeft);
+  const left = Math.min(s.retryLeft, Limits.leftToday(s, now.getTime()));
+  if (left > 0) await openRun(s, left);
 }
 
 // now_ = true is the popup's "Run now": the same run, just without waiting for its hour.
@@ -83,9 +86,14 @@ async function dailyCheck(now_ = false) {
   const blocked = Limits.blocked(s.sent, now.getTime(), s.dayMax || Limits.DAY_MAX, s.weekMax || Limits.WEEK_MAX);
   if (blocked) return chrome.storage.local.set({ running: false, lastAutoDay: day, status: (now_ ? '' : 'Daily run skipped. ') + blocked });
 
-  // Run now also counts as today's run, so the daily one doesn't send a second batch.
+  // The daily total is shared by every run that day, so pressing Run now again never adds a fresh batch.
+  const left = Limits.leftToday(s, now.getTime());
+  const perDay = s.autoPerDay || Limits.AUTO_PER_DAY;
+  if (!left) return chrome.storage.local.set({ lastAutoDay: day, status: 'Today’s total (' + perDay + ') is already sent. Next run tomorrow.' });
+
+  // Run now also counts as today's run, so the daily one doesn't start again later.
   await chrome.storage.local.set({ running: false, lastAutoDay: day, retryAt: null, retryLeft: null, status: 'Starting...' });
-  await openRun(s, s.autoPerDay || Limits.AUTO_PER_DAY);
+  await openRun(s, left);
 }
 
 async function openRun(s, runMax) {

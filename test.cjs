@@ -67,4 +67,14 @@ assert.strictEqual(L.retryDue(pending, t(13, 5)), true);
 assert.strictEqual(L.retryDue({ ...pending, running: true }, t(13, 5)), false);
 assert.strictEqual(L.retryDue(pending, new Date(2026, 11, 10, 13, 5).getTime()), false); // next day: dropped
 
+
+// one daily total, shared by every run that day; yesterday's invites don't count against it
+const noon = new Date(2026, 11, 9, 12).getTime();
+const todays = [noon - 2 * HOUR, noon - HOUR, noon - 3 * 60000];
+const last = new Date(2026, 11, 8, 23, 30).getTime();
+assert.strictEqual(L.sentToday([...todays, last], noon), 3);
+assert.strictEqual(L.leftToday({ sent: [...todays, last] }, noon), 22); // default 25
+assert.strictEqual(L.leftToday({ autoPerDay: 3, sent: todays }, noon), 0);
+assert.strictEqual(L.leftToday({ autoPerDay: 2, sent: todays }, noon), 0); // never negative
+
 console.log('all good');

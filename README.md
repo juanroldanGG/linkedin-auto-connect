@@ -24,7 +24,10 @@ Deployed to the team via Google Workspace Admin console (force install).
 ## Daily run (since 1.1.0, off unless switched on in the popup)
 
 - "Connect automatically every day": once a day, from the chosen hour (default 10:00), it opens
-  its own LinkedIn window, sends the day's invites (default 15) and closes the window.
+  its own LinkedIn window, sends the day's invites and closes the window.
+- Since 1.4.0 the daily number (default 25) is a real total for the calendar day, shared by the
+  daily run, Run now and a retry. 25 reaches the ~100 a week in 4 days for laptops that are off
+  at weekends; the weekly cap then skips the rest of the week.
 - Checked every 5 minutes, so if the computer was off at 10:00 it runs the next time
   Chrome is open. It never runs twice in a day and still obeys the daily/weekly caps.
 - LinkedIn does not draw the Connect buttons on a hidden page, so a hidden window pauses.

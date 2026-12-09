@@ -14,7 +14,7 @@ function summary(s) {
   if (s.running) {
     return {
       state: 'running',
-      headline: s.runMax ? 'Running: ' + (s.runSent || 0) + ' of ' + s.runMax + ' sent' : 'Running',
+      headline: 'Running: ' + Limits.sentToday(s.sent, Date.now()) + ' of ' + perDay + ' sent today',
       detail: /^Paused/.test(status)
         ? status
         : 'You can keep working in other windows. Just don’t minimize its LinkedIn window: it can’t work minimized, and stops after 15 minutes.',
@@ -38,7 +38,8 @@ function summary(s) {
       : new Date().getHours() >= hour
         ? 'within 5 minutes'
         : 'today after ' + hourText(hour);
-  return { state: 'on', headline: 'Next run: ' + next + ' (' + invites(perDay) + ')', detail: status };
+  const count = s.lastAutoDay === today ? perDay : Limits.leftToday(s, Date.now()) || perDay;
+  return { state: 'on', headline: 'Next run: ' + next + ' (' + invites(count) + ')', detail: status };
 }
 
 let first = true;
