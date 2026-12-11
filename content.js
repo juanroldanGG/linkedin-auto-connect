@@ -128,6 +128,9 @@ async function confirmDialog() {
   return false;
 }
 
+// The background puts the window back if it was minimized.
+const askForScreen = () => chrome.runtime.sendMessage('hidden').catch(() => {});
+
 let looping = false;
 
 async function run() {
@@ -136,7 +139,7 @@ async function run() {
   try {
     while (true) {
       const s = await get();
-      if (!s.running) return; // ended elsewhere (Stop button, window minimized too long), which wrote the status
+      if (!s.running) return; // ended elsewhere (Stop button, window hidden too long), which wrote the status
       if (!(await isRunner(s))) return; // another tab's run
 
       const now = Date.now();
@@ -151,12 +154,16 @@ async function run() {
       // LinkedIn stops drawing the Connect buttons while the tab is in the background.
       // Wait it out instead of concluding we've run out of people.
       if (document.hidden) {
-        await chrome.storage.local.set({ status: 'Paused: its LinkedIn window is minimized or covered. Bring it back on screen.' });
-        await sleep(5000);
+        askForScreen(); // in case the one sent when it was hidden got lost
+        await sleep(2000);
+        if (document.hidden) {
+          await chrome.storage.local.set({ status: 'Paused: its LinkedIn window is hidden. Bring it back on screen.' });
+          await sleep(3000);
+        }
         continue;
       }
 
-      // Proof of progress. No check-in for 15 minutes (minimized, frozen, LinkedIn not loading)
+      // Proof of progress. No check-in for 15 minutes (hidden, frozen, LinkedIn not loading)
       // and the background closes the run so it can't block later ones.
       await chrome.storage.local.set({ lastAlive: Date.now() });
 
@@ -237,6 +244,10 @@ async function helpFromSubframe() {
 }
 
 if (window === window.top) {
+  // Straight away, not at the next invite, which can be minutes off.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden && (await isRunner(await get()))) askForScreen();
+  });
   // Starts when this tab becomes the run's tab: the popup's Start, or the daily run's window.
   chrome.storage.onChanged.addListener(async (c) => {
     if (c.running || c.runTabId) {

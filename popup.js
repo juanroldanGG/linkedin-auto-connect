@@ -17,7 +17,7 @@ function summary(s) {
       headline: 'Running: ' + Limits.sentToday(s.sent, Date.now()) + ' of ' + perDay + ' sent today',
       detail: /^Paused/.test(status)
         ? status
-        : 'You can keep working in other windows. Just don’t minimize its LinkedIn window: it can’t work minimized, and stops after 15 minutes.',
+        : 'You can keep working in other windows. Leave its LinkedIn window open: if it gets minimized, it comes back by itself.',
     };
   }
   if (needsLook(status)) return { state: 'attention', headline: 'Needs a look', detail: status };
@@ -73,7 +73,7 @@ async function refresh() {
   const minutes = Math.max(5, Math.round((perDay * 40) / 60 / 5) * 5);
   $('autoHint').textContent =
     invites(perDay) + ' a day, after ' + hourText(s.autoHour ?? Limits.AUTO_HOUR) +
-    '. Its LinkedIn window opens by itself for about ' + minutes + ' minutes, then closes. You can keep working; just don’t minimize it.';
+    '. Its LinkedIn window opens by itself for about ' + minutes + ' minutes, then closes. You can keep working; leave that window open.';
 
   $('go').textContent = s.running ? 'Stop' : 'Run now';
   $('go').classList.toggle('stop', !!s.running);

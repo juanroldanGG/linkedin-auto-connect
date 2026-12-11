@@ -12,7 +12,7 @@ const Limits = {
   // 100 are used the weekly cap skips the remaining days. Was 15 until 1.4.0.
   AUTO_PER_DAY: 25,
   AUTO_HOUR: 10,
-  // A run that makes no progress this long is closed (minimized window, LinkedIn not loading,
+  // A run that makes no progress this long is closed (hidden window, LinkedIn not loading,
   // frozen tab: any of them would otherwise hold up every later run), then tried once more
   // this much later for the invites left. A working run checks in every few minutes at most.
   STALL_MS: 15 * 60000,
@@ -66,7 +66,7 @@ const Limits = {
     s.emptyKeywords !== s.keywords && // ran out of people: wait for a new search instead of re-paging it daily
     d.getHours() >= (s.autoHour ?? Limits.AUTO_HOUR),
 
-  // A daily run cut short (minimized too long, window closed) gets ONE more try, later the same
+  // A daily run cut short (hidden too long, window closed) gets ONE more try, later the same
   // day, for what it had left. Once a day, so someone who doesn't want it now is asked once.
   retryPlan(s, now) {
     const left = (s.runMax || 0) - (s.runSent || 0);

@@ -40,14 +40,14 @@ async function endEarly(s, why) {
   await chrome.storage.local.set({ running: false, status: why + next, ...plan });
 }
 
-// A run that stopped making progress (window minimized, LinkedIn not loading, tab frozen)
+// A run that stopped making progress (window hidden, LinkedIn not loading, tab frozen)
 // would hold up every later run, so after 15 minutes without a check-in it is closed.
 // Keyed on progress, not on the window state, so every kind of stall is caught.
 async function watchRun() {
   const s = await chrome.storage.local.get(null);
   if (!s.running) return;
   if (Date.now() - (s.lastAlive || 0) >= Limits.STALL_MS) {
-    await endEarly(s, 'Closed: no progress for 15 minutes (its window was minimized, or LinkedIn did not load).');
+    await endEarly(s, 'Closed: no progress for 15 minutes (LinkedIn did not load, or its window was hidden).');
   }
 }
 
@@ -124,7 +124,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // Switching the daily run on checks straight away instead of up to 5 minutes later.
   if (msg === 'checkNow') dailyCheck();
   if (msg === 'runNow') dailyCheck(true);
+  if (msg === 'hidden') unminimize();
 });
+
+// Chrome can't take the minimize button away, so a run's window that gets minimized is put
+// straight back, without taking the keyboard from whatever the person is doing.
+async function unminimize() {
+  const s = await chrome.storage.local.get(['running', 'autoWindowId']);
+  if (!s.running || !s.autoWindowId) return;
+  const win = await chrome.windows.get(s.autoWindowId).catch(() => null);
+  if (!win || win.state !== 'minimized') return;
+  await chrome.windows.update(win.id, { state: 'normal', focused: false }).catch(() => {});
+  // Restoring can still leave it on top (Windows activates it a moment later), so step back once more.
+  await new Promise((r) => setTimeout(r, 400));
+  const back = await chrome.windows.get(win.id).catch(() => null);
+  if (back && back.focused) await chrome.windows.update(win.id, { focused: false }).catch(() => {});
+}
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const s = await chrome.storage.local.get(null);
