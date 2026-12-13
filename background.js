@@ -113,6 +113,7 @@ async function openRun(s, runMax) {
     autoWindowId: win.id,
     runMax,
     runSent: 0,
+    refusedInRow: 0,
     lastAlive: Date.now(), // the 15 minutes start now; the page script checks in from here
     status: 'Starting...',
   });

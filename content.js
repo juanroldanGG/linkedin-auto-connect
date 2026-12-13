@@ -4,7 +4,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
 
 const get = () =>
-  chrome.storage.local.get(['running', 'sent', 'dayMax', 'weekMax', 'keywords', 'runTabId', 'runMax', 'runSent']);
+  chrome.storage.local.get(['running', 'sent', 'dayMax', 'weekMax', 'keywords', 'runTabId', 'runMax', 'runSent', 'refused', 'refusedInRow']);
 const stop = (status) => chrome.storage.local.set({ running: false, status });
 
 // Only the tab the run was started in clicks anything. Before, every open LinkedIn
@@ -75,10 +75,11 @@ function sendButton() {
 const dialogOpen = () => /Add a note to your invitation/i.test(document.body.innerText);
 
 // Record what we could see, so a human can work out where the dialog is hiding.
-async function saveStuckHtml() {
+async function saveStuckHtml(said = '') {
   const box = deepAll(BOXES).filter(visible).pop();
   const shadowHosts = [...document.querySelectorAll('*')].filter((e) => e.shadowRoot).length;
   const report = [
+    'LinkedIn notice: ' + (said || 'none seen'),
     'frames: ' + window.frames.length,
     'phrase in body text: ' + dialogOpen(),
     'open shadow roots: ' + shadowHosts,
@@ -131,6 +132,22 @@ async function confirmDialog() {
 // The background puts the window back if it was minimized.
 const askForScreen = () => chrome.runtime.sendMessage('hidden').catch(() => {});
 
+const REFUSED_MAX = 3; // refusals in a row before the run stops
+
+// LinkedIn explains a refusal in a small notice that is gone within seconds. Keep its words.
+// Returns a function that stops listening and gives back what was said ('' if nothing).
+function listenForNotice() {
+  const box = document.querySelector('[data-testid="toasts-title"]')?.closest('section');
+  if (!box) return () => '';
+  let said = '';
+  const watcher = new MutationObserver(() => {
+    const text = box.innerText.replace(/\d+ notifications?/i, '').replace(/\s+/g, ' ').trim();
+    if (text) said = text.slice(0, 200);
+  });
+  watcher.observe(box, { childList: true, subtree: true, characterData: true });
+  return () => (watcher.disconnect(), said);
+}
+
 let looping = false;
 
 async function run() {
@@ -171,11 +188,14 @@ async function run() {
         return stop("Stuck on LinkedIn's \"Add a note?\" box. Close it and start again.");
       }
 
-      let buttons = connectButtons();
+      // People LinkedIn already refused still show Connect; don't try them again.
+      const refused = s.refused || [];
+      const candidates = () => connectButtons().filter((b) => !refused.includes(b.getAttribute('aria-label')));
+      let buttons = candidates();
       if (!buttons.length) {
         window.scrollTo(0, document.body.scrollHeight);
         await sleep(rand(2500, 4500));
-        buttons = connectButtons();
+        buttons = candidates();
       }
       if (!buttons.length) {
         const next = nextPageButton();
@@ -198,11 +218,32 @@ async function run() {
       }
 
       const btn = buttons[0];
+      const who = btn.getAttribute('aria-label'); // read now: it changes to "Pending..." once invited
+      const notice = listenForNotice();
       btn.click();
       await sleep(rand(1200, 2500));
-      if (!(await waitInvited(btn))) {
-        await saveStuckHtml();
-        return stop('Could not send that invite. Press "Copy details for support" below and send it to Juan.');
+      const landed = await waitInvited(btn);
+      const said = notice();
+      if (!landed) {
+        // One refusal is about that person (they declined before, or an old invite was withdrawn):
+        // skip them. Several in a row means LinkedIn is refusing this account: stop pushing.
+        await saveStuckHtml(said);
+        const inRow = (s.refusedInRow || 0) + 1;
+        await chrome.storage.local.set({
+          refusedInRow: inRow,
+          refused: who ? [...refused, who].slice(-300) : refused,
+          status: 'LinkedIn did not accept one invite. Skipping that person.',
+        });
+        // Without a name there is nothing to skip by, so it would click the same button forever.
+        if (inRow >= REFUSED_MAX || !who) {
+          return stop(
+            'Could not send ' + (inRow > 1 ? inRow + ' invites in a row' : 'that invite') + '. ' +
+              (said ? 'LinkedIn said: "' + said + '" ' : '') +
+              'Press "Copy details for support" below and send it to Juan.'
+          );
+        }
+        await sleep(rand(15000, 40000));
+        continue;
       }
 
       sent.push(now);
@@ -211,6 +252,7 @@ async function run() {
       await chrome.storage.local.set({
         sent,
         runSent,
+        refusedInRow: 0,
         searchPage: currentPage(), // also here: a page turn that reloads the page ends the script before it can save
         pageKeywords: s.keywords,
         emptyKeywords: null, // someone was invited, so this search is not used up

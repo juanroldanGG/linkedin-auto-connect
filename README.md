@@ -42,6 +42,9 @@ Deployed to the team via Google Workspace Admin console (force install).
   Every invite is saved as it is sent, so cutting a run short never loses anything.
 - When a search runs out of people the daily run pauses (the popup says so) until the
   search words are changed, instead of paging through the same list every day.
+- Since 1.6.0 a person LinkedIn refuses (Connect clicked, but it never turns to Pending) is skipped
+  and remembered, and the run goes on. Three refusals in a row stop the run, because then LinkedIn
+  is probably refusing the account; the popup shows LinkedIn's own words when it caught them.
 - If it gets stuck on LinkedIn's "Add a note?" box the window stays open so you can see it.
 - "Run now" (since 1.2.0) is the same run without waiting for the hour: its own window,
   one day's batch, and it counts as that day's run. It no longer takes over the tab you
