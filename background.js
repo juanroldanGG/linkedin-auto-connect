@@ -68,8 +68,12 @@ async function retryCheck() {
   if (left > 0) await openRun(s, left);
 }
 
+// One start at a time: a double click on Run now used to open two windows.
+let starting = null;
+const dailyCheck = (now_ = false) => (starting ||= startRun(now_).finally(() => (starting = null)));
+
 // now_ = true is the popup's "Run now": the same run, just without waiting for its hour.
-async function dailyCheck(now_ = false) {
+async function startRun(now_) {
   const s = await chrome.storage.local.get(null);
   const now = new Date();
   if (!now_ && !Limits.autoDue(s, now)) return;
@@ -151,8 +155,8 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // stuck, so the person can see what LinkedIn is showing.
 chrome.storage.onChanged.addListener(async (c) => {
   if (!c.running || c.running.newValue !== false) return;
-  const { autoWindowId, status } = await chrome.storage.local.get(['autoWindowId', 'status']);
-  if (!autoWindowId) return;
+  const { autoWindowId, status, running } = await chrome.storage.local.get(['autoWindowId', 'status', 'running']);
+  if (!autoWindowId || running) return; // running again already: this is the new run's window
   await chrome.storage.local.remove('autoWindowId');
   if (!/^(Stuck|Could not|LinkedIn says)/.test(status || '')) chrome.windows.remove(autoWindowId).catch(() => {});
 });

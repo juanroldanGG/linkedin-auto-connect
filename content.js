@@ -75,11 +75,12 @@ function sendButton() {
 const dialogOpen = () => /Add a note to your invitation/i.test(document.body.innerText);
 
 // Record what we could see, so a human can work out where the dialog is hiding.
-async function saveStuckHtml(said = '') {
+async function saveStuckHtml({ said, replies } = {}) {
   const box = deepAll(BOXES).filter(visible).pop();
   const shadowHosts = [...document.querySelectorAll('*')].filter((e) => e.shadowRoot).length;
   const report = [
     'LinkedIn notice: ' + (said || 'none seen'),
+    'LinkedIn server replies: ' + (replies || 'none seen'),
     'frames: ' + window.frames.length,
     'phrase in body text: ' + dialogOpen(),
     'open shadow roots: ' + shadowHosts,
@@ -134,18 +135,37 @@ const askForScreen = () => chrome.runtime.sendMessage('hidden').catch(() => {});
 
 const REFUSED_MAX = 3; // refusals in a row before the run stops
 
-// LinkedIn explains a refusal in a small notice that is gone within seconds. Keep its words.
-// Returns a function that stops listening and gives back what was said ('' if nothing).
+// LinkedIn explains a refusal in a small notice that is gone within seconds, or only in the reply
+// its server gives. Keep both; no reply at all means LinkedIn ignored the click. Returns a function that stops listening and gives back
+// { said, replies } ('' if nothing).
 function listenForNotice() {
-  const box = document.querySelector('[data-testid="toasts-title"]')?.closest('section');
-  if (!box) return () => '';
   let said = '';
-  const watcher = new MutationObserver(() => {
-    const text = box.innerText.replace(/\d+ notifications?/i, '').replace(/\s+/g, ' ').trim();
-    if (text) said = text.slice(0, 200);
+  const replies = [];
+  const watcher = new MutationObserver((changes) => {
+    for (const c of changes) {
+      for (const n of c.type === 'characterData' ? [c.target] : c.addedNodes) {
+        const el = n.nodeType === 1 ? n : n.parentElement;
+        if (!el || el.closest('main')) continue; // the list of people, not a notice
+        const text = (el.innerText || '').replace(/\d+ notifications?/i, '').replace(/\s+/g, ' ').trim();
+        // Only words about invites: chat messages also pop up outside the list.
+        if (/invit|limit|try again|unable/i.test(text)) said = text.slice(0, 200);
+      }
+    }
   });
-  watcher.observe(box, { childList: true, subtree: true, characterData: true });
-  return () => (watcher.disconnect(), said);
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+  const calls = new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      if (!/fetch|xmlhttprequest/.test(e.initiatorType)) continue; // pictures and the like
+      const path = new URL(e.name).pathname;
+      if (!/track/i.test(path)) replies.push(e.responseStatus + ' ' + path.slice(0, 80));
+    }
+  });
+  calls.observe({ type: 'resource' });
+  return () => {
+    watcher.disconnect();
+    calls.disconnect();
+    return { said, replies: replies.slice(0, 12).join(', ') };
+  };
 }
 
 let looping = false;
@@ -207,7 +227,8 @@ async function run() {
           if (!document.querySelector('a[href*="/in/"]')) {
             return stop('LinkedIn showed nobody on this page. Will try again next run.');
           }
-          await chrome.storage.local.set({ emptyKeywords: s.keywords });
+          // Refused people get another chance on the next pass: it may have been the account, not them.
+          await chrome.storage.local.set({ emptyKeywords: s.keywords, refused: [] });
           return stop('No more people to add for "' + s.keywords + '". Try a different search.');
         }
         await chrome.storage.local.set({ status: 'Moving to the next page...' });
@@ -223,11 +244,11 @@ async function run() {
       btn.click();
       await sleep(rand(1200, 2500));
       const landed = await waitInvited(btn);
-      const said = notice();
+      const heard = notice();
       if (!landed) {
         // One refusal is about that person (they declined before, or an old invite was withdrawn):
         // skip them. Several in a row means LinkedIn is refusing this account: stop pushing.
-        await saveStuckHtml(said);
+        await saveStuckHtml(heard);
         const inRow = (s.refusedInRow || 0) + 1;
         await chrome.storage.local.set({
           refusedInRow: inRow,
@@ -238,8 +259,10 @@ async function run() {
         if (inRow >= REFUSED_MAX || !who) {
           return stop(
             'Could not send ' + (inRow > 1 ? inRow + ' invites in a row' : 'that invite') + '. ' +
-              (said ? 'LinkedIn said: "' + said + '" ' : '') +
-              'Press "Copy details for support" below and send it to Juan.'
+              (heard.said ? 'LinkedIn said: "' + heard.said + '" ' : '') +
+              (inRow >= REFUSED_MAX
+                ? 'LinkedIn is not accepting invites from this account right now. It will try again on the next run.'
+                : 'Press "Copy details for support" below and send it to Juan.')
           );
         }
         await sleep(rand(15000, 40000));
